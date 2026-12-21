@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1020">
+  <title>SesHareket — Aşama 1</title>
+  <style>
+    :root{color-scheme:dark;--bg:#090e1b;--panel:#111a2c;--line:#27364f;--text:#eff5ff;--muted:#a9b7cc;--cyan:#4de0d0;--orange:#ffbd69;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -10%,#172949 0,var(--bg) 48%);color:var(--text);min-height:100vh}
+    main{width:min(100% - 28px,1020px);margin:auto;padding:28px 0 42px}header{margin-bottom:20px}.eyebrow{color:var(--cyan);font-size:.78rem;font-weight:750;letter-spacing:.13em;text-transform:uppercase}
+    h1{margin:5px 0 6px;font-size:clamp(1.8rem,5vw,2.65rem);line-height:1.1}.intro{color:var(--muted);max-width:720px;margin:0;line-height:1.55}
+    .layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(250px,.8fr);gap:16px;align-items:start}
+    .card{background:linear-gradient(145deg,rgba(20,31,52,.96),rgba(13,21,37,.98));border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 16px 42px rgba(0,0,0,.16)}
+    .card h2{margin:0 0 13px;font-size:1rem}.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:11px}
+    .badge{border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:.78rem;white-space:nowrap}.badge.live{color:#07151b;background:var(--cyan);border-color:var(--cyan);font-weight:800}
+    .chart-wrap{height:min(54vw,360px);min-height:230px}canvas{display:block;width:100%;height:100%;border-radius:10px;background:#091221}
+    .readouts{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:12px}.readout{min-width:0;padding:10px 12px;background:#0d1525;border:1px solid #1f2d43;border-radius:12px}
+    .readout span{display:block;color:var(--muted);font-size:.74rem;margin-bottom:3px}.readout strong{font-size:1.02rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .control{margin:17px 0 0}.control-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:8px}label{font-weight:650;font-size:.9rem}
+    output{color:var(--cyan);font-size:.9rem;font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--cyan);min-height:28px}
+    .scale{display:flex;justify-content:space-between;color:#8494ac;font-size:.73rem;margin-top:-2px}
+    .buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}button{min-height:52px;border-radius:13px;border:1px solid transparent;font:inherit;font-weight:750;cursor:pointer}
+    button:focus-visible,input:focus-visible{outline:3px solid white;outline-offset:3px}#startButton{background:var(--cyan);color:#07151b}#stopButton{background:#263247;border-color:#3c4b62;color:var(--text)}button:disabled{opacity:.45;cursor:not-allowed}
+    .status{margin:12px 0 0;color:var(--muted);font-size:.87rem;line-height:1.45;min-height:2.6em}
+    .notice{margin-top:15px;border-left:3px solid var(--orange);padding:8px 10px;color:#d5deed;font-size:.8rem;line-height:1.45;background:rgba(255,189,105,.06);border-radius:0 8px 8px 0}
+    details{margin-top:16px;color:var(--muted);font-size:.84rem;line-height:1.5}summary{color:var(--text);cursor:pointer;font-weight:650}.footer{margin-top:16px;text-align:center;color:#73839a;font-size:.76rem}
+    @media(max-width:720px){main{width:min(100% - 20px,600px);padding-top:20px}.layout{grid-template-columns:1fr}.card{padding:15px}.chart-wrap{height:62vw;min-height:215px;max-height:330px}.readouts{grid-template-columns:1fr 1fr}.readout:last-child{grid-column:1/-1}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Kamerasız el hareketi algılama · DSP deneyi</div>
+    <h1>SesHareket</h1>
+    <p class="intro">Aşama 1: hoparlörden taşıyıcı tonu üret, mikrofon spektrumunda çevresini izle. Başlamak için aşağıdaki düğmeye dokun.</p>
+  </header>
+  <div class="layout">
+    <section class="card" aria-labelledby="chartTitle">
+      <div class="topline"><h2 id="chartTitle">Canlı spektrum · taşıyıcı ±500 Hz</h2><span id="liveBadge" class="badge">DURUYOR</span></div>
+      <div class="chart-wrap"><canvas id="spectrum" aria-label="Mikrofonun canlı frekans spektrumu"></canvas></div>
+      <div class="readouts">
+        <div class="readout"><span>Hedef taşıyıcı</span><strong id="targetReadout">19.000 Hz</strong></div>
+        <div class="readout"><span>En güçlü tepe (±50 Hz)</span><strong id="peakReadout">—</strong></div>
+        <div class="readout"><span>Ses bağlamı / FFT çözünürlüğü</span><strong id="audioReadout">—</strong></div>
+      </div>
+      <p id="status" class="status" role="status">Hazır. Tarayıcı mikrofon ve hoparlör iznini başlat düğmesine bastığında ister.</p>
+    </section>
+    <aside class="card" aria-labelledby="settingsTitle">
+      <h2 id="settingsTitle">Ayarlar</h2>
+      <div class="control">
+        <div class="control-head"><label for="frequency">Taşıyıcı frekansı</label><output id="frequencyOut">19.000 Hz</output></div>
+        <input id="frequency" type="range" min="17000" max="21000" step="100" value="19000">
+        <div class="scale"><span>17 kHz</span><span>21 kHz</span></div>
+      </div>
+      <div class="control">
+        <div class="control-head"><label for="volume">Hoparlör seviyesi</label><output id="volumeOut">0,06</output></div>
+        <input id="volume" type="range" min="0" max="0.20" step="0.01" value="0.06">
+        <div class="scale"><span>0</span><span>0,20</span></div>
+      </div>
+      <div class="buttons"><button id="startButton" type="button">Başlat</button><button id="stopButton" type="button" disabled>Durdur</button></div>
+      <div class="notice">Ton 17–21 kHz aralığındadır; bazı telefonlar bu aralığın tamamını üretemez veya mikrofonla kaydedemez. Başlangıçta düşük ses seviyesi kullan ve kulaklık bağlantısını çıkar.</div>
+      <details><summary>Bu aşamada neler çalışıyor?</summary><p>Web Audio ile sinüs tonu üretilir. Mikrofon verisi FFT ile incelenir; grafik hedef taşıyıcının 500 Hz çevresini gösterir. Bu sürüm hareket sınıflandırması yapmaz.</p></details>
+    </aside>
+  </div>
+  <div class="footer">SesHareket · Aşama 1 / 4</div>
+</main>
+<script>
+"use strict";
+
+const frequencySlider = document.getElementById("frequency");
+const volumeSlider = document.getElementById("volume");
+const frequencyOut = document.getElementById("frequencyOut");
+const volumeOut = document.getElementById("volumeOut");
+const targetReadout = document.getElementById("targetReadout");
+const peakReadout = document.getElementById("peakReadout");
+const audioReadout = document.getElementById("audioReadout");
+const statusLine = document.getElementById("status");
+const liveBadge = document.getElementById("liveBadge");
+const startButton = document.getElementById("startButton");
+const stopButton = document.getElementById("stopButton");
+const canvas = document.getElementById("spectrum");
+const ctx2d = canvas.getContext("2d");
+
+let audioContext = null;
+let microphoneStream = null;
+let analyser = null;
+let oscillator = null;
+let toneGain = null;
+let animationId = 0;
+let spectrumData = null;
+
+function formatHz(value) {
+  return Math.round(value).toLocaleString("tr-TR") + " Hz";
+}
+
+function updateControlLabels() {
+  const frequency = Number(frequencySlider.value);
+  frequencyOut.textContent = formatHz(frequency);
+  targetReadout.textContent = formatHz(frequency);
+  volumeOut.textContent = Number(volumeSlider.value).toLocaleString("tr-TR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  if (oscillator && audioContext) {
+    oscillator.frequency.setTargetAtTime(frequency, audioContext.currentTime, 0.015);
+  }
+  if (toneGain && audioContext) {
+    toneGain.gain.setTargetAtTime(Number(volumeSlider.value), audioContext.currentTime, 0.02);
+  }
+}
+
+frequencySlider.addEventListener("input", updateControlLabels);
+volumeSlider.addEventListener("input", updateControlLabels);
+updateControlLabels();
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  const pixelRatio = Math.max(1, window.devicePixelRatio || 1);
+  canvas.width = Math.max(1, Math.round(rect.width * pixelRatio));
+  canvas.height = Math.max(1, Math.round(rect.height * pixelRatio));
+  ctx2d.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+}
+
+function drawSpectrum() {
+  if (!analyser || !audioContext || !spectrumData) return;
+  analyser.getFloatFrequencyData(spectrumData);
+  const rect = canvas.getBoundingClientRect();
+  const width = rect.width;
+  const height = rect.height;
+  const left = 48;
+  const right = width - 12;
+  const top = 12;
+  const bottom = height - 29;
+  const plotWidth = Math.max(1, right - left);
+  const plotHeight = Math.max(1, bottom - top);
+  const target = Number(frequencySlider.value);
+  const lowFrequency = target - 500;
+  const highFrequency = target + 500;
+  const binHz = audioContext.sampleRate / analyser.fftSize;
+
+  ctx2d.clearRect(0, 0, width, height);
+  ctx2d.fillStyle = "#091221";
+  ctx2d.fillRect(0, 0, width, height);
+  ctx2d.font = "11px system-ui, sans-serif";
+  ctx2d.textBaseline = "middle";
+
+  // Desibel ızgarasını ve frekans işaretlerini çiz.
+  for (let db = -100; db <= -20; db += 20) {
+    const y = top + ((-20 - db) / 80) * plotHeight;
+    ctx2d.strokeStyle = "#1c2a40";
+    ctx2d.lineWidth = 1;
+    ctx2d.beginPath();
+    ctx2d.moveTo(left, y);
+    ctx2d.lineTo(right, y);
+    ctx2d.stroke();
+    ctx2d.fillStyle = "#8fa0b8";
+    ctx2d.textAlign = "right";
+    ctx2d.fillText(db + " dB", left - 7, y);
+  }
+
+  for (let i = 0; i <= 4; i++) {
+    const x = left + (i / 4) * plotWidth;
+    const frequency = lowFrequency + (i / 4) * 1000;
+    ctx2d.strokeStyle = "#17243a";
+    ctx2d.beginPath();
+    ctx2d.moveTo(x, top);
+    ctx2d.lineTo(x, bottom);
+    ctx2d.stroke();
+    ctx2d.fillStyle = "#8fa0b8";
+    ctx2d.textAlign = i === 0 ? "left" : (i === 4 ? "right" : "center");
+    ctx2d.textBaseline = "top";
+    ctx2d.fillText((frequency / 1000).toFixed(2) + " kHz", x, bottom + 7);
+  }
+
+  // Hedef frekansın ±500 Hz aralığındaki FFT kutularını çiz.
+  ctx2d.beginPath();
+  ctx2d.strokeStyle = "#4de0d0";
+  ctx2d.lineWidth = 2;
+  let firstPoint = true;
+  for (let bin = 0; bin < spectrumData.length; bin++) {
+    const frequency = bin * binHz;
+    if (frequency < lowFrequency || frequency > highFrequency) continue;
+    const x = left + ((frequency - lowFrequency) / 1000) * plotWidth;
+    const db = Math.max(-100, Math.min(-20, spectrumData[bin]));
+    const y = top + ((-20 - db) / 80) * plotHeight;
+    if (firstPoint) {
+      ctx2d.moveTo(x, y);
+      firstPoint = false;
+    } else {
+      ctx2d.lineTo(x, y);
+    }
+  }
+  ctx2d.stroke();
+
+  // Hedefin ±50 Hz içindeki en yüksek FFT kutusunu bul.
+  const minBin = Math.max(0, Math.ceil((target - 50) / binHz));
+  const maxBin = Math.min(spectrumData.length - 1, Math.floor((target + 50) / binHz));
+  let peakBin = -1;
+  let peakDb = -Infinity;
+  for (let bin = minBin; bin <= maxBin; bin++) {
+    if (spectrumData[bin] > peakDb) {
+      peakDb = spectrumData[bin];
+      peakBin = bin;
+    }
+  }
+
+  if (peakBin >= 0 && Number.isFinite(peakDb)) {
+    const peakFrequency = peakBin * binHz;
+    peakReadout.textContent = formatHz(peakFrequency) + " · " + peakDb.toFixed(0) + " dB";
+    const x = left + ((peakFrequency - lowFrequency) / 1000) * plotWidth;
+    const db = Math.max(-100, Math.min(-20, peakDb));
+    const y = top + ((-20 - db) / 80) * plotHeight;
+    ctx2d.fillStyle = "#ffbd69";
+    ctx2d.beginPath();
+    ctx2d.arc(x, y, 4, 0, Math.PI * 2);
+    ctx2d.fill();
+    ctx2d.strokeStyle = "rgba(255,189,105,.7)";
+    ctx2d.setLineDash([4, 4]);
+    ctx2d.beginPath();
+    ctx2d.moveTo(x, top);
+    ctx2d.lineTo(x, bottom);
+    ctx2d.stroke();
+    ctx2d.setLineDash([]);
+  }
+  animationId = requestAnimationFrame(drawSpectrum);
+}
+
+function setRunning(running) {
+  startButton.disabled = running;
+  stopButton.disabled = !running;
+  liveBadge.textContent = running ? "CANLI" : "DURUYOR";
+  liveBadge.classList.toggle("live", running);
+}
+
+async function startAudio() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    statusLine.textContent = "Bu tarayıcı mikrofon erişimini desteklemiyor. HTTPS üzerinden güncel bir tarayıcıda aç.";
+    return;
+  }
+
+  startButton.disabled = true;
+  statusLine.textContent = "Mikrofon izni bekleniyor…";
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    audioContext = new AudioContextClass({ sampleRate: 48000, latencyHint: "interactive" });
+    await audioContext.resume();
+    microphoneStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        sampleRate: { ideal: 48000 },
+        channelCount: { ideal: 1 }
+      },
+      video: false
+    });
+
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 8192;
+    analyser.smoothingTimeConstant = 0.05;
+    analyser.minDecibels = -100;
+    analyser.maxDecibels = -20;
+    spectrumData = new Float32Array(analyser.frequencyBinCount);
+    const microphoneSource = audioContext.createMediaStreamSource(microphoneStream);
+    microphoneSource.connect(analyser);
+
+    oscillator = audioContext.createOscillator();
+    oscillator.type = "sine";
+    oscillator.frequency.value = Number(frequencySlider.value);
+    toneGain = audioContext.createGain();
+    toneGain.gain.value = Number(volumeSlider.value);
+    oscillator.connect(toneGain);
+    toneGain.connect(audioContext.destination);
+    oscillator.start();
+
+    const binHz = audioContext.sampleRate / analyser.fftSize;
+    const trackSettings = microphoneStream.getAudioTracks()[0]?.getSettings?.() || {};
+    const micRate = trackSettings.sampleRate ? " · mikrofon " + trackSettings.sampleRate.toLocaleString("tr-TR") + " Hz" : "";
+    audioReadout.textContent = audioContext.sampleRate.toLocaleString("tr-TR") + " Hz · " + binHz.toFixed(2) + " Hz/bin";
+    statusLine.textContent = "Ton ve mikrofon çalışıyor. FFT: 8192 kutu" + micRate + ". Taşıyıcı tepesini grafikte ara.";
+    resizeCanvas();
+    setRunning(true);
+    drawSpectrum();
+  } catch (error) {
+    statusLine.textContent = "Başlatılamadı: " + (error.message || error) + ". Mikrofon iznini ve HTTPS bağlantısını kontrol et.";
+    await stopAudio();
+  }
+}
+
+async function stopAudio() {
+  cancelAnimationFrame(animationId);
+  animationId = 0;
+  if (oscillator) {
+    try { oscillator.stop(); } catch (_) {}
+    oscillator.disconnect();
+    oscillator = null;
+  }
+  if (toneGain) {
+    toneGain.disconnect();
+    toneGain = null;
+  }
+  if (microphoneStream) {
+    microphoneStream.getTracks().forEach(track => track.stop());
+    microphoneStream = null;
+  }
+  analyser = null;
+  spectrumData = null;
+  if (audioContext) {
+    const oldContext = audioContext;
+    audioContext = null;
+    try { await oldContext.close(); } catch (_) {}
+  }
+  peakReadout.textContent = "—";
+  const rect = canvas.getBoundingClientRect();
+  ctx2d.clearRect(0, 0, rect.width, rect.height);
+  setRunning(false);
+  if (statusLine.textContent.startsWith("Ton ve mikrofon")) {
+    statusLine.textContent = "Durduruldu. Başlat düğmesiyle yeniden çalıştırabilirsin.";
+  }
+}
+
+startButton.addEventListener("click", startAudio);
+stopButton.addEventListener("click", stopAudio);
+window.addEventListener("resize", resizeCanvas);
+if ("ResizeObserver" in window) {
+  new ResizeObserver(resizeCanvas).observe(canvas.parentElement);
+}
+</script>
+</body>
+</html>
