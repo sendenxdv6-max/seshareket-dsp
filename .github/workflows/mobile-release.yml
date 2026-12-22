@@ -1,0 +1,160 @@
+name: Mobile builds and rolling release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - index.html
+      - package.json
+      - capacitor.config.json
+      - scripts/prepare-mobile.mjs
+      - .github/workflows/mobile-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v7
+
+      - name: Node.js kur
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Java kur
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Bağımlılıkları kur
+        run: npm install --no-audit --no-fund
+
+      - name: Web dosyasını hazırla
+        run: npm run prepare:web
+
+      - name: Android platformunu oluştur
+        run: npx cap add android
+
+      - name: Mikrofon izinlerini ekle ve eşitle
+        run: |
+          node scripts/prepare-mobile.mjs android
+          npx cap sync android
+
+      - name: Android SDK bileşenlerini kur
+        shell: bash
+        run: |
+          sdkRoot="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          sdkManager="$(find "$sdkRoot/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          if [ -z "$sdkManager" ]; then
+            echo "Android SDK sdkmanager bulunamadı."
+            exit 1
+          fi
+          yes | "$sdkManager" --licenses >/dev/null
+          "$sdkManager" "platforms;android-37.0" "build-tools;37.0.0"
+          # SDK Manager API 37'yi android-37.0 adıyla kurabiliyor; Gradle android-37 bekliyor.
+          if [ -d "$sdkRoot/platforms/android-37.0" ] && [ ! -e "$sdkRoot/platforms/android-37" ]; then
+            ln -s android-37.0 "$sdkRoot/platforms/android-37"
+          fi
+
+      - name: APK derle
+        run: |
+          chmod +x android/gradlew
+          android/gradlew -p android assembleDebug
+
+      - name: APK dosyasını sabit adla hazırla
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk seshareket.apk
+
+      - name: Android APK'yi en yeni sürüme ekle
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ci-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: SesHareket mobil derlemesi ${{ github.run_number }}
+          body: |
+            Otomatik GitHub Actions derlemesi.
+            Kaynak commit: ${{ github.sha }}
+            Android çıktısı debug imzalı APK'dır.
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: seshareket.apk
+
+  ios:
+    name: iOS unsigned IPA
+    runs-on: xcode-27
+    needs: android
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v7
+
+      - name: Node.js kur
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Bağımlılıkları kur
+        run: npm install --no-audit --no-fund
+
+      - name: Web dosyasını hazırla
+        run: npm run prepare:web
+
+      - name: iOS platformunu oluştur
+        run: npx cap add ios
+
+      - name: Mikrofon açıklamasını ekle ve eşitle
+        run: |
+          node scripts/prepare-mobile.mjs ios
+          npx cap sync ios
+
+      - name: iOS uygulamasını derle
+        shell: bash
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: İmzalanmamış IPA paketini oluştur
+        shell: bash
+        run: |
+          appPath="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$appPath" ]; then
+            echo "Derlenmiş iOS uygulaması bulunamadı: $appPath"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$appPath" "$RUNNER_TEMP/ipa/Payload/App.app"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ipa/Payload" seshareket-ios-unsigned.ipa
+
+      - name: iOS IPA'yı aynı sürüme ekle
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ci-${{ github.run_number }}
+          name: SesHareket mobil derlemesi ${{ github.run_number }}
+          body: |
+            Otomatik GitHub Actions derlemesi.
+            Kaynak commit: ${{ github.sha }}
+            Android çıktısı debug imzalı APK'dır.
+            iOS çıktısı imzalanmamış IPA paketidir; cihaza kurulmadan önce Apple imzası gerekir.
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: seshareket-ios-unsigned.ipa
